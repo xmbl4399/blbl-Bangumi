@@ -27,7 +27,12 @@ jobs:
       - name: Grant execute permission for gradlew
         run: chmod +x ./gradlew
       - name: Build debug APK
-        run: ./gradlew assembleDebug -PversionName=${{ inputs.version_name }} -PversionCode=${{ github.run_number }}
+        run: |
+          set -euo pipefail
+          # versionCode 保留 gradle.properties 中的值：用 github.run_number 会在新仓库/新 workflow 上
+          # 从 1 重新计数（曾产生 versionCode=6），比已装版本低，导致升级安装被判为降级而失败。
+          echo "versionCode=$(grep -E '^versionCode=' gradle.properties | cut -d= -f2)"
+          ./gradlew assembleDebug -PversionName=${{ inputs.version_name }}
       - name: Upload debug APK to R2 (optional)
         env:
           R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
