@@ -807,6 +807,7 @@ class PlayerActivity : BaseActivity() {
             subtitleTextSizeSp = prefs.subtitleTextSizeSp,
             subtitleBottomPaddingFraction = prefs.subtitleBottomPaddingFraction,
             subtitleBackgroundOpacity = prefs.subtitleBackgroundOpacity,
+            subtitleOffsetMs = prefs.subtitleOffsetMs,
             audioBalanceLevel = AudioBalanceLevel.fromPrefValue(prefs.playerAudioBalanceLevel),
             persistentBottomProgressEnabled = prefs.playerPersistentBottomProgressEnabled,
             danmaku = DanmakuSessionSettings(
@@ -3244,7 +3245,7 @@ class PlayerActivity : BaseActivity() {
         subtitleItems = items
         val chosen = pickSubtitleItem(items) ?: return null
         trace?.log("subtitle:download:start", "lan=${chosen.lan}")
-        return buildSubtitleConfigFromItem(chosen, bvid, cid, trace)
+        return buildSubtitleConfigFromItem(chosen, bvid, cid, trace, offsetMs = session.subtitleOffsetMs.toLong())
     }
 
     private suspend fun buildSubtitleConfigFromItem(
@@ -3252,15 +3253,17 @@ class PlayerActivity : BaseActivity() {
         bvid: String,
         cid: Long,
         trace: PlaybackTrace? = null,
+        offsetMs: Long = 0L,
     ): MediaItem.SubtitleConfiguration? {
         val subtitleJson = runCatching { BiliClient.getJson(item.url) }.getOrNull() ?: return null
         val body = subtitleJson.optJSONArray("body") ?: subtitleJson.optJSONObject("data")?.optJSONArray("body") ?: return null
 
-        val vtt = buildWebVtt(body)
+        val vtt = buildWebVtt(body, offsetMs)
         if (vtt.isBlank()) return null
 
         val safeLan = item.lan.replace(Regex("[^a-zA-Z0-9_-]"), "_")
-        val file = File(cacheDir, "sub_${bvid}_${cid}_${safeLan}.vtt")
+        // 文件名带偏移量，避免不同时间轴校准值读到旧缓存
+        val file = File(cacheDir, "sub_${bvid}_${cid}_${safeLan}_${offsetMs}.vtt")
         runCatching { file.writeText(vtt, Charsets.UTF_8) }.getOrElse { return null }
         trace?.log("subtitle:download:done", "vttBytes=${vtt.toByteArray(Charsets.UTF_8).size}")
 
@@ -3322,7 +3325,7 @@ class PlayerActivity : BaseActivity() {
     internal suspend fun buildSubtitleConfigFromCurrentSelection(bvid: String, cid: Long): MediaItem.SubtitleConfiguration? {
         if (bvid.isBlank() || cid <= 0) return null
         val chosen = pickSubtitleItem(subtitleItems) ?: return null
-        return buildSubtitleConfigFromItem(chosen, bvid, cid)
+        return buildSubtitleConfigFromItem(chosen, bvid, cid, offsetMs = session.subtitleOffsetMs.toLong())
     }
 
     internal data class DanmakuMeta(

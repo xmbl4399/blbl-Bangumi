@@ -17,7 +17,7 @@ import blbl.cat3399.core.api.video.VideoPlayStream
 import blbl.cat3399.core.api.video.VideoPopularRequest
 import blbl.cat3399.core.api.video.VideoRecommendPage
 import blbl.cat3399.core.api.video.VideoRecommendRequest
-import blbl.cat3399.core.api.video.VideoRegionRankRequest
+import blbl.cat3399.core.api.video.VideoRegionLatestRequest
 import blbl.cat3399.core.api.video.VideoSeriesArchivesRequest
 import blbl.cat3399.core.api.video.VideoSourceApi
 import blbl.cat3399.core.api.video.VideoOnlineStatus
@@ -31,6 +31,7 @@ import blbl.cat3399.core.api.video.VideoTagsRequest
 import blbl.cat3399.core.api.video.UgcSeasonArchivesPage
 import blbl.cat3399.core.api.video.UgcSeasonArchivesRequest
 import blbl.cat3399.core.log.AppLog
+import blbl.cat3399.core.model.legacyTidForRankRid
 import blbl.cat3399.core.net.WbiSigner
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -47,7 +48,7 @@ internal class WebVideoApi(
             BiliApiCapability.VIDEO_DETAIL,
             BiliApiCapability.VIDEO_RECOMMEND,
             BiliApiCapability.VIDEO_POPULAR,
-            BiliApiCapability.VIDEO_REGION_RANK,
+            BiliApiCapability.VIDEO_REGION_LATEST,
             BiliApiCapability.VIDEO_DYNAMIC_TAG,
             BiliApiCapability.VIDEO_ARCHIVE_RELATED,
             BiliApiCapability.VIDEO_PLAY_URL_UGC,
@@ -126,39 +127,22 @@ internal class WebVideoApi(
         return withContext(Dispatchers.Default) { mapper.parsePopularPage(data = data, request = safeRequest) }
     }
 
-    override suspend fun regionRank(request: VideoRegionRankRequest): VideoCardPage<VideoRegionRankRequest> {
-        val safeRid = request.rid.takeIf { it > 0 } ?: error("region_rank_invalid_rid")
+    override suspend fun regionLatest(request: VideoRegionLatestRequest): VideoCardPage<VideoRegionLatestRequest> {
+        val safeRid = request.rid.takeIf { it > 0 } ?: error("region_latest_invalid_rid")
         val safePn = request.pn.coerceAtLeast(1)
         val safePs = request.ps.coerceIn(1, 50)
         val safeRequest = request.copy(rid = safeRid, pn = safePn, ps = safePs)
-        if (safePn > 1) {
-            return VideoCardPage(
-                source = source,
-                request = safeRequest,
-                items = emptyList(),
-                page = safePn,
-                hasMore = false,
-                total = 0,
-            )
-        }
-
-        transport.ensurePgcPlayCookieMaintenance()
-        val keys = transport.ensureWbiKeys()
+        // newlist 只认老版 tid（1/3/4...），分类页传入的是新版 rank rid（1005/1003/1008...）
+        val apiRid = legacyTidForRankRid(safeRid)
         val url =
-            transport.signedWbiUrl(
-                path = "/x/web-interface/ranking/v2",
-                params = mapOf("rid" to safeRid.toString(), "type" to "all"),
-                keys = keys,
+            transport.withQuery(
+                "https://api.bilibili.com/x/web-interface/newlist",
+                mapOf("rid" to apiRid.toString(), "pn" to safePn.toString(), "ps" to safePs.toString()),
             )
-        val json =
-            transport.getJson(
-                url = url,
-                headers = transport.webHeaders(targetUrl = url, includeCookie = true),
-                noCookies = true,
-            )
+        val json = transport.getJson(url)
         checkApiCode(json)
         val data = json.optJSONObject("data") ?: JSONObject()
-        return withContext(Dispatchers.Default) { mapper.parseRegionRankPage(data = data, request = safeRequest) }
+        return withContext(Dispatchers.Default) { mapper.parseRegionLatestPage(data = data, request = safeRequest) }
     }
 
     override suspend fun dynamicTag(request: VideoDynamicTagRequest): VideoCardPage<VideoDynamicTagRequest> {

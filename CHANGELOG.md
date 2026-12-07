@@ -1,5 +1,12 @@
 # CHANGELOG
 
+## 0.1.29.7
+
+1. 参考 fork 仓库 `MyMaskKing/blbl-up`，修复了部分可能出现的问题：分区页翻页失效（改用 `newlist` 并补 rank rid → 老版 tid 映射）
+2. 参考 fork 修复部分视频音画不同步（视频侧忽略 mp4 edit list，音频侧保持原样）
+3. 新增「字幕时间轴」校准（±10s），可手动对齐个别视频的字幕与语音
+4. 上游已停更，后续维护转至：https://github.com/xmbl4399/newBV-Bangumi
+
 ## 0.1.29.6
 
 1. **新增系统媒体会话**（`PlayerMediaSession.kt` + `MediaSession`/`ForwardingPlayer`）：车机方向盘、蓝牙耳机、通知栏媒体卡片的播放/暂停与上一集/下一集从此可用（此前上游完全无 MediaSession，这些按键无效）

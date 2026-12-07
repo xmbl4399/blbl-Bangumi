@@ -37,6 +37,9 @@ import androidx.media3.exoplayer.source.MediaSource
 import androidx.media3.exoplayer.source.MergingMediaSource
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
 import androidx.media3.exoplayer.upstream.ParsingLoadable
+import androidx.media3.extractor.DefaultExtractorsFactory
+import androidx.media3.extractor.mp4.FragmentedMp4Extractor
+import androidx.media3.extractor.mp4.Mp4Extractor
 import blbl.cat3399.core.api.video.VideoMediaRequestProfile
 import blbl.cat3399.core.log.AppLog
 import blbl.cat3399.core.net.BiliClient
@@ -79,6 +82,16 @@ internal class ExoPlayerEngine(
     private val seamlessManifestFile: File = File(appContext.cacheDir, "blbl_seamless_dash_${System.identityHashCode(this)}.mpd")
 
     private val volumeBalanceProcessor = VolumeBalanceAudioProcessor(level = audioBalanceLevel)
+
+    // UGC 视频 DASH 分片携带的 mp4 edit list 会导致视频起点偏移，作为 ProgressiveMediaSource
+    // 与音频合并时产生固定音画偏移，因此视频侧忽略 edit list，使其从 0 起始。
+    // 注意：音频侧不能忽略 edit list —— B 站音频分片的 edit list 用于跳过 AAC encoder delay
+    // （priming samples），忽略会导致前导静音不被裁剪，真实语音后移，造成字幕比语音提前。
+    // 音视频周期对齐由 MergingMediaSource(adjustPeriodTimeOffsets = true) 处理。
+    private val videoExtractorsFactory: DefaultExtractorsFactory =
+        DefaultExtractorsFactory()
+            .setMp4ExtractorFlags(Mp4Extractor.FLAG_WORKAROUND_IGNORE_EDIT_LISTS)
+            .setFragmentedMp4ExtractorFlags(FragmentedMp4Extractor.FLAG_WORKAROUND_IGNORE_EDIT_LISTS)
     private val loadControl: DefaultLoadControl =
         DefaultLoadControl.Builder()
             // Keep roughly one forward buffer window behind the playhead so in-buffer seek
@@ -454,7 +467,7 @@ internal class ExoPlayerEngine(
     ): MediaSource {
         val subs = listOfNotNull(subtitle)
         val videoSource =
-            DefaultMediaSourceFactory(DefaultDataSource.Factory(appContext, videoFactory))
+            DefaultMediaSourceFactory(DefaultDataSource.Factory(appContext, videoFactory), videoExtractorsFactory)
                 .createMediaSource(
                     MediaItem.Builder().setUri(Uri.parse(videoUrl)).setSubtitleConfigurations(subs).build(),
                 )

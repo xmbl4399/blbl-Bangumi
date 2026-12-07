@@ -34,7 +34,7 @@ import blbl.cat3399.core.api.video.VideoPlayRequest
 import blbl.cat3399.core.api.video.VideoPlayStream
 import blbl.cat3399.core.api.video.VideoPopularRequest
 import blbl.cat3399.core.api.video.VideoRecommendRequest
-import blbl.cat3399.core.api.video.VideoRegionRankRequest
+import blbl.cat3399.core.api.video.VideoRegionLatestRequest
 import blbl.cat3399.core.api.video.VideoSeriesArchivesRequest
 import blbl.cat3399.core.api.video.VideoShotInfo
 import blbl.cat3399.core.api.video.VideoShotRequest
@@ -1334,16 +1334,16 @@ object BiliApi {
             .popular(VideoPopularRequest(pn = pn, ps = ps))
             .toHasMorePage()
 
-    suspend fun regionRank(rid: Int, pn: Int = 1, ps: Int = 20): List<VideoCard> =
-        regionRankPage(rid = rid, pn = pn, ps = ps).items
+    suspend fun regionLatest(rid: Int, pn: Int = 1, ps: Int = 20): List<VideoCard> =
+        regionLatestPage(rid = rid, pn = pn, ps = ps).items
 
-    suspend fun regionRankPage(
+    suspend fun regionLatestPage(
         rid: Int,
         pn: Int = 1,
         ps: Int = 20,
     ): HasMorePage<VideoCard> =
         VideoApiGateway
-            .regionRank(VideoRegionRankRequest(rid = rid, pn = pn, ps = ps))
+            .regionLatest(VideoRegionLatestRequest(rid = rid, pn = pn, ps = ps))
             .toHasMorePage()
 
     suspend fun dynamicTag(
