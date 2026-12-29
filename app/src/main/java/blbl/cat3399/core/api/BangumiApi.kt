@@ -4,8 +4,10 @@ import android.content.Context
 import blbl.cat3399.core.log.AppLog
 import blbl.cat3399.core.model.BangumiCalendarDay
 import blbl.cat3399.core.model.BangumiCalendarItem
+import blbl.cat3399.core.model.BangumiWeekday
 import blbl.cat3399.core.net.BiliClient
 import blbl.cat3399.core.net.await
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -36,6 +38,9 @@ object BangumiApi {
     private const val USER_AGENT = "blbl/0.1 (https://github.com/xmbl4399/blbl-Bangumi; bangumi calendar)"
     private const val QUARTER_CACHE_AGE_MS = 12 * 60 * 60 * 1000L
     private const val QUARTER_CACHE_AGE_MS_HISTORY = 30L * 24 * 60 * 60 * 1000L // 历史年份 30 天(数据固定,省 12 倍请求)
+    /** 周历新番表(GET /calendar)缓存 1 小时:接口响应头 Cache-Control: max-age=3600,与 newBV 口径一致 */
+    private const val CALENDAR_CACHE_AGE_MS = 60 * 60 * 1000L
+    private const val CALENDAR_CACHE_NAME = "calendar_v1.json"
 
     private lateinit var cacheDir: File
 
@@ -74,7 +79,8 @@ object BangumiApi {
         cacheDir = File(context.cacheDir, "bangumi").apply { mkdirs() }
     }
 
-    /** 清空全部 bangumi 浏览缓存:设置"隐藏无评分"开关时调用,强制下次按当前开关重新拉取(对全部页面生效) */
+    /** 清空全部 bangumi 浏览缓存:设置"隐藏无评分"开关时调用,强制下次按当前开关重新拉取(对全部页面生效)。
+     *  周历缓存 calendar_v1.json 存的是未过滤原始 JSON(按开关在解析时过滤),故不在清理范围内。 */
     fun clearAllBrowseCache() {
         val dir = cacheDir ?: return
         dir.listFiles()?.forEach { f ->
@@ -83,6 +89,58 @@ object BangumiApi {
             }
         }
         AppLog.i(TAG, "cleared all browse cache")
+    }
+
+    /**
+     * 首页「新番表」周历(GET /calendar):一次拿到周一~周日全站在播番剧，按「今天 → 往前回溯」排好。
+     *
+     * 与年份浏览的区别：
+     * - 不按年月/评分排序，保留接口原序（通常在看人数多的在前），只按今天重排星期分组；
+     * - 分组恒为 7 个：某天没有可展示条目也保留空分组，避免用户误以为接口挂了；
+     * - 支持「隐藏无评分」：在解析时剔除无评分条目（原始 JSON 缓存不变，切换开关无需重拉网络）；
+     * - 缓存 1 小时（raw JSON 落盘），下拉刷新/刷新键传 force=true 强制重拉；拉取失败回退过期缓存。
+     *
+     * @param force 是否跳过 1 小时新鲜缓存强制重新拉取
+     * @return 长度恒为 7 的分组列表，首元素为今天
+     */
+    suspend fun weeklyCalendar(force: Boolean = false): List<BangumiCalendarDay> {
+        val today = BangumiWeekday.today()
+        val hideNoScore = BiliClient.prefs.hideNoScoreMedia
+        if (!force) {
+            val freshRaw =
+                withContext(Dispatchers.IO) {
+                    if (cacheAgeMs(CALENDAR_CACHE_NAME) < CALENDAR_CACHE_AGE_MS) readCache(CALENDAR_CACHE_NAME) else null
+                }
+            if (freshRaw != null) {
+                val parsed =
+                    try {
+                        withContext(Dispatchers.Default) { parseWeeklyCalendar(freshRaw, today, hideNoScore) }
+                    } catch (t: Throwable) {
+                        if (t is CancellationException) throw t
+                        null
+                    }
+                if (parsed != null) {
+                    AppLog.i(TAG, "weeklyCalendar served from cache")
+                    return parsed
+                }
+            }
+        }
+        val staleRaw = withContext(Dispatchers.IO) { readCache(CALENDAR_CACHE_NAME) }
+        val raw =
+            try {
+                fetch("$BASE/calendar").also { body ->
+                    withContext(Dispatchers.IO) { writeCache(CALENDAR_CACHE_NAME, body) }
+                }
+            } catch (t: Throwable) {
+                if (t is CancellationException) throw t
+                if (staleRaw != null) {
+                    AppLog.w(TAG, "weeklyCalendar fetch failed, fallback to stale cache", t)
+                    staleRaw
+                } else {
+                    throw t
+                }
+            }
+        return withContext(Dispatchers.Default) { parseWeeklyCalendar(raw, today, hideNoScore) }
     }
 
     /**
@@ -246,24 +304,8 @@ object BangumiApi {
     }
 
     private fun parseItem(it: JSONObject): BangumiCalendarItem {
-        val images = it.optJSONObject("images")
-        // 封面按"图片质量"设置选精度变体(缓存存原始 JSON 含全部变体,改设置即时生效):
-        // small -> r/200 / medium -> common(400px,默认) / large -> medium(800px,避免原图过大)
-        val cover =
-            when (runCatching { BiliClient.prefs.imageQuality }.getOrDefault("medium")) {
-                "small" ->
-                    images?.optString("small").orEmpty().takeIf { c -> c.isNotBlank() }
-                        ?: images?.optString("common").orEmpty().takeIf { c -> c.isNotBlank() }
-                        ?: images?.optString("medium").orEmpty().takeIf { c -> c.isNotBlank() }
-                "large" ->
-                    images?.optString("medium").orEmpty().takeIf { c -> c.isNotBlank() }
-                        ?: images?.optString("large").orEmpty().takeIf { c -> c.isNotBlank() }
-                        ?: images?.optString("common").orEmpty().takeIf { c -> c.isNotBlank() }
-                else ->
-                    images?.optString("common").orEmpty().takeIf { c -> c.isNotBlank() }
-                        ?: images?.optString("medium").orEmpty().takeIf { c -> c.isNotBlank() }
-                        ?: images?.optString("large").orEmpty().takeIf { c -> c.isNotBlank() }
-            }
+        // 封面按"图片质量"设置选精度变体(缓存存原始 JSON 含全部变体,改设置即时生效)
+        val cover = pickCover(it.optJSONObject("images"))
         val rating = it.optJSONObject("rating")
         val scoreRaw = rating?.optDouble("score", Double.NaN)
         val metaTags = parseStringArray(it.optJSONArray("meta_tags"))
@@ -324,6 +366,86 @@ object BangumiApi {
             if (s.isNotEmpty()) out += s
         }
         return out.toList()
+    }
+
+    /**
+     * 封面按"图片质量"设置选精度变体(缓存存原始 JSON 含全部变体,改设置即时生效):
+     * small -> r/200 / medium -> common(400px,默认) / large -> medium(800px,避免原图过大)
+     */
+    private fun pickCover(images: JSONObject?): String? =
+        when (runCatching { BiliClient.prefs.imageQuality }.getOrDefault("medium")) {
+            "small" ->
+                images?.optString("small").orEmpty().takeIf { c -> c.isNotBlank() }
+                    ?: images?.optString("common").orEmpty().takeIf { c -> c.isNotBlank() }
+                    ?: images?.optString("medium").orEmpty().takeIf { c -> c.isNotBlank() }
+            "large" ->
+                images?.optString("medium").orEmpty().takeIf { c -> c.isNotBlank() }
+                    ?: images?.optString("large").orEmpty().takeIf { c -> c.isNotBlank() }
+                    ?: images?.optString("common").orEmpty().takeIf { c -> c.isNotBlank() }
+            else ->
+                images?.optString("common").orEmpty().takeIf { c -> c.isNotBlank() }
+                    ?: images?.optString("medium").orEmpty().takeIf { c -> c.isNotBlank() }
+                    ?: images?.optString("large").orEmpty().takeIf { c -> c.isNotBlank() }
+        }
+
+    /**
+     * 解析周历接口原始 JSON(按 Mon~Sun 返回的 7 个数组元素)并按今天重排。
+     *
+     * 与 newBV-Bangumi `BangumiRepository.loadCalendar` 同口径:
+     * - 关键字顺序为「今天 → 往前回溯」，今天分组标题带「今天」且 isToday=true；
+     * - 组内保留接口原序(不按评分重排)；
+     * - hideNoScore=true 时剔除无评分条目(score<=0)，但保留空分组；
+     * - 日历接口不返回 eps/tags/meta_tags，对应字段留空，卡片只展示封面/标题/评分。
+     */
+    private fun parseWeeklyCalendar(raw: String, today: BangumiWeekday, hideNoScore: Boolean): List<BangumiCalendarDay> {
+        val arr = JSONArray(raw)
+        val byWeekday = HashMap<Int, MutableList<BangumiCalendarItem>>(7)
+        for (i in 0 until arr.length()) {
+            val dayObj = arr.optJSONObject(i) ?: continue
+            val weekdayId = dayObj.optJSONObject("weekday")?.optInt("id", 0) ?: 0
+            if (weekdayId !in 1..7) continue
+            val itemsArr = dayObj.optJSONArray("items") ?: continue
+            val items = byWeekday.getOrPut(weekdayId) { ArrayList(itemsArr.length()) }
+            for (j in 0 until itemsArr.length()) {
+                val obj = itemsArr.optJSONObject(j) ?: continue
+                val item = parseWeeklyItem(obj) ?: continue
+                if (hideNoScore && item.score == null) continue
+                items.add(item)
+            }
+        }
+        return BangumiWeekday.orderFrom(today).map { weekday ->
+            val items = byWeekday[weekday.id].orEmpty()
+            val isToday = weekday == today
+            BangumiCalendarDay(
+                weekdayId = weekday.id,
+                weekdayCn = weekday.shortCn,
+                items = items,
+                headerTextOverride = BangumiWeekday.weeklyGroupTitle(weekday, isToday, items.size),
+                isToday = isToday,
+            )
+        }
+    }
+
+    private fun parseWeeklyItem(it: JSONObject): BangumiCalendarItem? {
+        val id = it.optLong("id", 0L)
+        if (id <= 0L) return null
+        val rating = it.optJSONObject("rating")
+        val scoreRaw = rating?.optDouble("score", Double.NaN)
+        return BangumiCalendarItem(
+            id = id,
+            name = it.optString("name").orEmpty(),
+            nameCn = it.optString("name_cn").orEmpty(),
+            coverUrl = pickCover(it.optJSONObject("images")),
+            airDate = it.optString("air_date").orEmpty().takeIf { d -> d.isNotBlank() },
+            score = scoreRaw?.takeIf { s -> !s.isNaN() && s > 0.0 },
+            rank = null,
+            summary = it.optString("summary").orEmpty().takeIf { s -> s.isNotBlank() },
+            // 日历接口不返回投票词/集数:卡片不显示 tag、话数角标
+            tags = emptyList(),
+            metaTags = emptyList(),
+            totalEpisodes = null,
+            airedEpisodes = null,
+        )
     }
 
     private fun readCache(name: String): String? {

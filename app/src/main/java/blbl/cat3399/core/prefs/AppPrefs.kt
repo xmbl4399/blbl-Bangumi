@@ -93,12 +93,17 @@ class AppPrefs(context: Context) {
 
     var mainHomeVisibleTabs: List<String>
         get() {
-            // 二改默认:推荐/热门/季度动画/剧场动画/日剧/电影 6 项显示,源 app 的"番剧/影视"默认隐藏(可在设置手动勾回)
+            // 默认:推荐/热门/新番表/TV动画/其他动画/日剧/欧美剧/华语剧/韩剧/电影;
+            // 源 app 的"番剧/影视"默认隐藏(可在设置手动勾回);用户改过就以用户设置为准
             val saved = loadStringList(KEY_MAIN_HOME_VISIBLE_TABS)
-            if (saved.isNotEmpty()) return saved
+            if (saved.isNotEmpty()) return migrateHomeVisibleTabsIfNeeded(saved)
             return DEFAULT_HOME_VISIBLE_TABS
         }
-        set(value) = saveStringList(KEY_MAIN_HOME_VISIBLE_TABS, normalizeStringList(value))
+        set(value) {
+            // 用户显式保存后不再做默认项迁移(否则用户特意取消勾选"新番表"会被重新加回)
+            prefs.edit().putBoolean(KEY_HOME_TABS_WEEKLY_MIGRATED, true).apply()
+            saveStringList(KEY_MAIN_HOME_VISIBLE_TABS, normalizeStringList(value))
+        }
 
     var mainCategoryVisibleTabs: List<String>
         get() = loadStringList(KEY_MAIN_CATEGORY_VISIBLE_TABS)
@@ -954,6 +959,15 @@ class AppPrefs(context: Context) {
             includeKeys = CREDENTIAL_KEYS,
         )
 
+    private fun migrateHomeVisibleTabsIfNeeded(saved: List<String>): List<String> {
+        if (prefs.getBoolean(KEY_HOME_TABS_WEEKLY_MIGRATED, false)) return saved
+        // 老版本用户已自定义过主页 tab(列表里还没有"新番表"):只迁移一次,把新番表插到 TV动画 前面
+        prefs.edit().putBoolean(KEY_HOME_TABS_WEEKLY_MIGRATED, true).apply()
+        val migrated = insertWeeklyTabBeforeTvAnime(saved)
+        if (migrated != saved) saveStringList(KEY_MAIN_HOME_VISIBLE_TABS, migrated)
+        return migrated
+    }
+
     private fun loadStringList(key: String): List<String> {
         val raw = prefs.getString(key, null) ?: return emptyList()
         return runCatching {
@@ -1049,6 +1063,9 @@ class AppPrefs(context: Context) {
         const val UI_SCALE_FACTOR_STEP = 0.05f
         const val UI_SCALE_FACTOR_DEFAULT = 1.00f
 
+        const val HOME_TAB_WEEKLY = "bangumi_weekly"
+        const val HOME_TAB_TV_ANIME = "bangumi_calendar"
+
         const val THEME_PRESET_DEFAULT = "default"
         const val THEME_PRESET_TV_PINK = "tv_pink"
         const val THEME_PRESET_TV_PINK_ILLUSTRATION = "tv_pink_illustration"
@@ -1086,14 +1103,16 @@ class AppPrefs(context: Context) {
         private const val KEY_STARTUP_PAGE = "startup_page"
         private const val KEY_CUSTOM_PAGE_CONFIG = "custom_page_config"
         private const val KEY_MAIN_HOME_VISIBLE_TABS = "main_home_visible_tabs"
+        private const val KEY_HOME_TABS_WEEKLY_MIGRATED = "home_tabs_weekly_migrated"
 
-        /** 二改默认主页 tab:推荐/热门/TV动画/其他动画/日剧/欧美剧/华语剧/韩剧/电影;
-         * 源 app 的"番剧/影视"默认隐藏(可在设置手动勾回) */
+        /** 二改默认主页 tab:推荐/热门/新番表(周历)/TV动画/其他动画/日剧/欧美剧/华语剧/韩剧/电影;
+         * 新番表位于 TV动画 之前;源 app 的"番剧/影视"默认隐藏(可在设置手动勾回) */
         private val DEFAULT_HOME_VISIBLE_TABS =
             listOf(
                 "recommend",
                 "popular",
-                "bangumi_calendar",
+                HOME_TAB_WEEKLY,
+                HOME_TAB_TV_ANIME,
                 "anime_movie",
                 "drama",
                 "western_drama",
@@ -1101,6 +1120,25 @@ class AppPrefs(context: Context) {
                 "korean_drama",
                 "movie",
             )
+
+        /**
+         * 把「新番表」插入到已保存的可见 tab 列表中「TV动画」的前面(没有 TV动画 时追加到末尾)。
+         * 纯函数,供 [migrateHomeVisibleTabsIfNeeded] 与单测使用。
+         */
+        fun insertWeeklyTabBeforeTvAnime(saved: List<String>): List<String> {
+            if (saved.contains(HOME_TAB_WEEKLY)) return saved
+            val out = ArrayList<String>(saved.size + 1)
+            var inserted = false
+            for (key in saved) {
+                if (key == HOME_TAB_TV_ANIME) {
+                    out.add(HOME_TAB_WEEKLY)
+                    inserted = true
+                }
+                out.add(key)
+            }
+            if (!inserted) out.add(HOME_TAB_WEEKLY)
+            return out
+        }
         private const val KEY_MAIN_CATEGORY_VISIBLE_TABS = "main_category_visible_tabs"
         private const val KEY_MAIN_LIVE_VISIBLE_TABS = "main_live_visible_tabs"
         private const val KEY_MAIN_MY_VISIBLE_TABS = "main_my_visible_tabs"

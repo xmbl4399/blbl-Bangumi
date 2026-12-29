@@ -52,9 +52,15 @@ class BangumiCalendarFragment : Fragment(), RefreshKeyHandler, TabSwitchFocusTar
     private var requestToken: Int = 0
     private var initialLoadTriggered: Boolean = false
 
-    /** 浏览模式(由 HomeTabs 传入):TV动画 / 剧场动画 / 日剧 / 电影 */
+    /** 浏览模式(由 HomeTabs 传入):TV动画 / 其他动画 / 日剧 / 电影;周历新番表模式不使用它 */
     private val mode: BangumiCalendarMode
         get() = BangumiCalendarMode.valueOf(requireArguments().getString(ARG_MODE, BangumiCalendarMode.QUARTER_ANIME.name))
+
+    /** 周历新番表模式(GET /calendar,按「今天 → 往前回溯」分组,无年份栏) */
+    private val isWeekly: Boolean
+        get() = arguments?.getBoolean(ARG_WEEKLY, false) == true
+
+    private var weeklyHideNoScore: Boolean? = null
 
     private var selectedYear: Int = Calendar.getInstance().get(Calendar.YEAR)
     private var seasonBarReady: Boolean = false
@@ -74,16 +80,17 @@ class BangumiCalendarFragment : Fragment(), RefreshKeyHandler, TabSwitchFocusTar
     }
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
+        if (isWeekly) binding.tabQuarter.visibility = View.GONE
         if (!::adapter.isInitialized) {
             adapter =
                 BangumiCalendarAdapter(
                     onClick = { position, item -> openSearchFor(position, item) },
                     // 长按复制源标题(原始 name/name_cn,非截断显示标题)
                     onLongClick = { item -> copySourceTitle(item) },
-                    // 集数:仅 TV动画显示(含进度);剧场动画/日剧/电影不显示
-                    showEpisodeText = mode == BangumiCalendarMode.QUARTER_ANIME,
-                    // tag:仅动画(TV动画/剧场动画)显示;日剧/电影不显示
-                    showTags = mode != BangumiCalendarMode.DRAMA && mode != BangumiCalendarMode.MOVIE &&
+                    // 集数:仅 TV动画 年份页显示(含进度);周历接口不返回集数,不显示
+                    showEpisodeText = !isWeekly && mode == BangumiCalendarMode.QUARTER_ANIME,
+                    // tag:年份页仅动画(TV动画/其他动画)显示;日剧/电影/周历不显示
+                    showTags = !isWeekly && mode != BangumiCalendarMode.DRAMA && mode != BangumiCalendarMode.MOVIE &&
                         mode != BangumiCalendarMode.WESTERN_DRAMA && mode != BangumiCalendarMode.CHINESE_DRAMA &&
                         mode != BangumiCalendarMode.KOREAN_DRAMA,
                 )
@@ -101,7 +108,12 @@ class BangumiCalendarFragment : Fragment(), RefreshKeyHandler, TabSwitchFocusTar
                 callbacks =
                     object : DpadGridController.Callbacks {
                         override fun onTopEdge(): Boolean {
-                            // 卡片区上边缘 -> 聚焦季度切换栏
+                            // 周历新番表没有年份栏,卡片区顶部直接回到首页顶栏的当前 Tab
+                            if (isWeekly) {
+                                focusSelectedTabIfAvailable()
+                                return true
+                            }
+                            // 年份视图:卡片区上边缘 -> 聚焦年份栏
                             focusQuarterBar()
                             return true
                         }
@@ -127,12 +139,16 @@ class BangumiCalendarFragment : Fragment(), RefreshKeyHandler, TabSwitchFocusTar
             ).also { it.install() }
 
         binding.swipeRefresh.setOnRefreshListener { resetAndLoad(fromUserRefresh = true) }
-        setupSeasonBar()
+        if (!isWeekly) setupSeasonBar()
     }
 
     override fun onResume() {
         super.onResume()
         (binding.recycler.layoutManager as? GridLayoutManager)?.spanCount = spanCountForCalendar()
+        // 周历新番表:从设置页切回时若「隐藏无评分」变了,用缓存原始 JSON 立即重新过滤(无需重拉网络)
+        if (isWeekly && initialLoadTriggered && weeklyHideNoScore != BiliClient.prefs.hideNoScoreMedia) {
+            resetAndLoad(fromUserRefresh = false)
+        }
         maybeTriggerInitialLoad()
         restoreFocusIfNeeded()
         maybeConsumePendingFocusFirstCard()
@@ -261,7 +277,42 @@ class BangumiCalendarFragment : Fragment(), RefreshKeyHandler, TabSwitchFocusTar
             _binding!!.swipeRefresh.isRefreshing = true
         }
         adapter.submit(emptyList())
-        loadSeason(isRefresh = true)
+        if (isWeekly) {
+            loadWeekly(token = requestToken, force = fromUserRefresh, isRefresh = fromUserRefresh)
+        } else {
+            loadSeason(isRefresh = true)
+        }
+    }
+
+    /**
+     * 周历新番表加载(GET /calendar):一次请求拿 7 天分组。
+     * 首次/切换回来可用 1 小时缓存;下拉刷新、刷新键、重选 Tab 走 force=true 强制重拉。
+     */
+    private fun loadWeekly(token: Int, force: Boolean, isRefresh: Boolean) {
+        viewLifecycleOwner.lifecycleScope.launch {
+            try {
+                val groups = BangumiApi.weeklyCalendar(force = force)
+                if (token != requestToken) return@launch
+                weeklyHideNoScore = BiliClient.prefs.hideNoScoreMedia
+                adapter.submit(groups)
+                binding.tvEmpty.isVisible = groups.none { it.items.isNotEmpty() }
+                AppLog.i(
+                    "BangumiCalendar",
+                    "weekly calendar loaded groups=${groups.size} items=${groups.sumOf { it.items.size }} force=$force",
+                )
+                handleLoadFinishedFocus(token = token, isRefresh = isRefresh)
+            } catch (t: Throwable) {
+                if (t is CancellationException) throw t
+                AppLog.e("BangumiCalendar", "weekly calendar load failed", t)
+                if (token == requestToken) {
+                    adapter.submit(emptyList())
+                    _binding?.tvEmpty?.isVisible = true
+                    context?.let { AppToast.show(it, "加载失败，可查看 Logcat(标签 BLBL)") }
+                }
+            } finally {
+                if (token == requestToken) _binding?.swipeRefresh?.isRefreshing = false
+            }
+        }
     }
 
     private fun loadSeason(isRefresh: Boolean = false) {
@@ -357,36 +408,7 @@ class BangumiCalendarFragment : Fragment(), RefreshKeyHandler, TabSwitchFocusTar
                 }
 
                 // 3) 焦点恢复(下拉刷新后聚焦第一卡)
-                if (token == requestToken) {
-                    _binding?.let { b ->
-                        b.recycler.postIfAlive(isAlive = { _binding === b && isResumed }) {
-                            if (isRefresh && pendingFocusFirstCardAfterRefresh) {
-                                pendingFocusFirstCardAfterRefresh = false
-                                clearPendingFocusFlags()
-                                lastFocusedAdapterPosition = firstCardPosition() ?: 0
-                                val target = firstCardPosition()
-                                if (target != null) {
-                                    b.recycler.requestFocusAdapterPositionReliable(
-                                        position = target,
-                                        smoothScroll = false,
-                                        isAlive = { _binding === b && isResumed },
-                                        onFocused = {
-                                            lastFocusedAdapterPosition = target
-                                            dpadGridController?.unparkFocusAfterDataSetReset()
-                                        },
-                                    )
-                                } else {
-                                    b.recycler.requestFocus()
-                                    dpadGridController?.unparkFocusAfterDataSetReset()
-                                }
-                                return@postIfAlive
-                            }
-                            maybeConsumePendingFocusFirstCard()
-                            dpadGridController?.consumePendingFocusAfterLoadMore()
-                        }
-                    }
-                    restoreFocusIfNeeded()
-                }
+                handleLoadFinishedFocus(token = token, isRefresh = isRefresh)
             } catch (t: Throwable) {
                 if (t is CancellationException) throw t
                 AppLog.e("BangumiCalendar", "stream load failed mode=${mode.name}", t)
@@ -395,6 +417,39 @@ class BangumiCalendarFragment : Fragment(), RefreshKeyHandler, TabSwitchFocusTar
                 if (token == requestToken) _binding?.swipeRefresh?.isRefreshing = false
             }
         }
+    }
+
+    /** 加载完成后的焦点恢复（年份流式加载与周历新番表共用；下拉刷新后聚焦第一张卡） */
+    private fun handleLoadFinishedFocus(token: Int, isRefresh: Boolean) {
+        if (token != requestToken) return
+        _binding?.let { b ->
+            b.recycler.postIfAlive(isAlive = { _binding === b && isResumed }) {
+                if (isRefresh && pendingFocusFirstCardAfterRefresh) {
+                    pendingFocusFirstCardAfterRefresh = false
+                    clearPendingFocusFlags()
+                    lastFocusedAdapterPosition = firstCardPosition() ?: 0
+                    val target = firstCardPosition()
+                    if (target != null) {
+                        b.recycler.requestFocusAdapterPositionReliable(
+                            position = target,
+                            smoothScroll = false,
+                            isAlive = { _binding === b && isResumed },
+                            onFocused = {
+                                lastFocusedAdapterPosition = target
+                                dpadGridController?.unparkFocusAfterDataSetReset()
+                            },
+                        )
+                    } else {
+                        b.recycler.requestFocus()
+                        dpadGridController?.unparkFocusAfterDataSetReset()
+                    }
+                    return@postIfAlive
+                }
+                maybeConsumePendingFocusFirstCard()
+                dpadGridController?.consumePendingFocusAfterLoadMore()
+            }
+        }
+        restoreFocusIfNeeded()
     }
 
     private fun openSearchFor(position: Int, item: BangumiCalendarItem) {
@@ -608,13 +663,20 @@ class BangumiCalendarFragment : Fragment(), RefreshKeyHandler, TabSwitchFocusTar
     }
 
     companion object {
-        // 季度起点:2006 冬(用户确认,更早的季度意义不大)
+        // 年份起点:2006 年(用户确认,更早的年份意义不大)
         private const val QUARTER_START_YEAR = 2006
         private const val ARG_MODE = "mode"
+        private const val ARG_WEEKLY = "weekly"
 
         fun newInstance(mode: BangumiCalendarMode = BangumiCalendarMode.QUARTER_ANIME): BangumiCalendarFragment =
             BangumiCalendarFragment().apply {
                 arguments = Bundle().apply { putString(ARG_MODE, mode.name) }
+            }
+
+        /** 周历新番表：GET /calendar，按「今天 → 往前回溯」展示 7 天在播番剧 */
+        fun newWeeklyInstance(): BangumiCalendarFragment =
+            BangumiCalendarFragment().apply {
+                arguments = Bundle().apply { putBoolean(ARG_WEEKLY, true) }
             }
     }
 }

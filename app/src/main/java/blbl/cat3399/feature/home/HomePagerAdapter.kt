@@ -18,7 +18,8 @@ object HomeTabs {
     const val KEY_POPULAR = "popular"
     const val KEY_BANGUMI = "bangumi"
     const val KEY_CINEMA = "cinema"
-    const val KEY_BANGUMI_CALENDAR = "bangumi_calendar"
+    const val KEY_BANGUMI_WEEKLY = AppPrefs.HOME_TAB_WEEKLY
+    const val KEY_BANGUMI_CALENDAR = AppPrefs.HOME_TAB_TV_ANIME
     const val KEY_ANIME_MOVIE = "anime_movie"
     const val KEY_DRAMA = "drama"
     const val KEY_MOVIE = "movie"
@@ -30,6 +31,8 @@ object HomeTabs {
         listOf(
             HomeTabSpec(KEY_RECOMMEND, R.string.tab_recommend) { VideoGridFragment.newRecommend() },
             HomeTabSpec(KEY_POPULAR, R.string.tab_popular) { VideoGridFragment.newPopular() },
+            // 新番表(周历):位于 TV动画 之前,GET /calendar 按「今天 → 往前回溯」展示 7 天在播
+            HomeTabSpec(KEY_BANGUMI_WEEKLY, R.string.tab_bangumi_weekly) { BangumiCalendarFragment.newWeeklyInstance() },
             HomeTabSpec(KEY_BANGUMI_CALENDAR, R.string.tab_bangumi_calendar) { BangumiCalendarFragment.newInstance(BangumiCalendarMode.QUARTER_ANIME) },
             HomeTabSpec(KEY_ANIME_MOVIE, R.string.tab_anime_movie) { BangumiCalendarFragment.newInstance(BangumiCalendarMode.ANIME_MOVIE) },
             // 三次元分类顺序:日剧 → 欧美剧 → 华语剧 → 韩剧 → 电影

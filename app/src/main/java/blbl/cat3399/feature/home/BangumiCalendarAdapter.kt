@@ -1,5 +1,8 @@
 package blbl.cat3399.feature.home
 
+import android.content.Context
+import android.graphics.Typeface
+import android.util.TypedValue
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
@@ -109,6 +112,21 @@ class BangumiCalendarAdapter(
                 }
             binding.tvMeta.text = meta
             binding.tvMeta.isVisible = meta.isNotBlank()
+            // 周历新番表：今天分组标题高亮（强调色 + 加粗），其余保持次要文字色
+            val context = binding.root.context
+            if (day.isToday) {
+                binding.tvMeta.setTextColor(resolveThemeColor(context, R.attr.blblAccent, ContextCompat.getColor(context, android.R.color.white)))
+                binding.tvMeta.setTypeface(null, Typeface.BOLD)
+            } else {
+                binding.tvMeta.setTextColor(resolveThemeColor(context, android.R.attr.textColorSecondary, ContextCompat.getColor(context, android.R.color.darker_gray)))
+                binding.tvMeta.setTypeface(null, Typeface.NORMAL)
+            }
+        }
+
+        private fun resolveThemeColor(context: Context, attr: Int, fallback: Int): Int {
+            val tv = TypedValue()
+            if (!context.theme.resolveAttribute(attr, tv, true)) return fallback
+            return if (tv.resourceId != 0) ContextCompat.getColor(context, tv.resourceId) else tv.data
         }
     }
 

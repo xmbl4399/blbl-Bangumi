@@ -42,4 +42,33 @@ class AppPrefsTest {
         assertEquals(0.6f, AppPrefs.normalizeDanmakuArea(0.55f), 0.0001f)
         assertEquals(1.0f, AppPrefs.normalizeDanmakuArea(Float.NaN), 0.0001f)
     }
+
+    @Test
+    fun insertWeeklyTabBeforeTvAnime_should_place_weekly_right_before_tv_anime() {
+        val saved = listOf("recommend", "popular", "bangumi_calendar", "anime_movie", "movie")
+
+        val migrated = AppPrefs.insertWeeklyTabBeforeTvAnime(saved)
+
+        assertEquals(
+            listOf("recommend", "popular", "bangumi_weekly", "bangumi_calendar", "anime_movie", "movie"),
+            migrated,
+        )
+    }
+
+    @Test
+    fun insertWeeklyTabBeforeTvAnime_should_be_noop_when_weekly_already_present() {
+        val saved = listOf("recommend", "bangumi_weekly", "bangumi_calendar")
+
+        assertEquals(saved, AppPrefs.insertWeeklyTabBeforeTvAnime(saved))
+    }
+
+    @Test
+    fun insertWeeklyTabBeforeTvAnime_should_append_when_tv_anime_is_hidden() {
+        val saved = listOf("recommend", "popular", "movie")
+
+        assertEquals(
+            listOf("recommend", "popular", "movie", "bangumi_weekly"),
+            AppPrefs.insertWeeklyTabBeforeTvAnime(saved),
+        )
+    }
 }
