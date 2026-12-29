@@ -34,13 +34,14 @@ object HomeTabs {
             // 新番表(周历):位于 TV动画 之前,GET /calendar 按「今天 → 往前回溯」展示 7 天在播
             HomeTabSpec(KEY_BANGUMI_WEEKLY, R.string.tab_bangumi_weekly) { BangumiCalendarFragment.newWeeklyInstance() },
             HomeTabSpec(KEY_BANGUMI_CALENDAR, R.string.tab_bangumi_calendar) { BangumiCalendarFragment.newInstance(BangumiCalendarMode.QUARTER_ANIME) },
-            HomeTabSpec(KEY_ANIME_MOVIE, R.string.tab_anime_movie) { BangumiCalendarFragment.newInstance(BangumiCalendarMode.ANIME_MOVIE) },
-            // 三次元分类顺序:日剧 → 欧美剧 → 华语剧 → 韩剧 → 电影
+            // 三次元分类顺序:日剧 → 欧美剧 → 华语剧 → 韩剧 → 电影 → 其他动画(最右侧)
             HomeTabSpec(KEY_DRAMA, R.string.tab_drama) { BangumiCalendarFragment.newInstance(BangumiCalendarMode.DRAMA) },
             HomeTabSpec(KEY_WESTERN_DRAMA, R.string.tab_western_drama) { BangumiCalendarFragment.newInstance(BangumiCalendarMode.WESTERN_DRAMA) },
             HomeTabSpec(KEY_CHINESE_DRAMA, R.string.tab_chinese_drama) { BangumiCalendarFragment.newInstance(BangumiCalendarMode.CHINESE_DRAMA) },
             HomeTabSpec(KEY_KOREAN_DRAMA, R.string.tab_korean_drama) { BangumiCalendarFragment.newInstance(BangumiCalendarMode.KOREAN_DRAMA) },
             HomeTabSpec(KEY_MOVIE, R.string.tab_movie) { BangumiCalendarFragment.newInstance(BangumiCalendarMode.MOVIE) },
+            // 其他动画(WEB/OVA/剧场版):位于最右侧电影之后
+            HomeTabSpec(KEY_ANIME_MOVIE, R.string.tab_anime_movie) { BangumiCalendarFragment.newInstance(BangumiCalendarMode.ANIME_MOVIE) },
             // 源 app 官方页(默认隐藏,可在设置勾回)
             HomeTabSpec(KEY_BANGUMI, R.string.tab_bangumi) { PgcRecommendGridFragment.newBangumi() },
             HomeTabSpec(KEY_CINEMA, R.string.tab_cinema) { PgcRecommendGridFragment.newCinema() },

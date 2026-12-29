@@ -972,7 +972,7 @@ class SettingsInteractionHandler(
                     items = options,
                     current = SettingsText.gridSpanText(prefs.pgcGridSpanCount),
                 ) { selected ->
-                    prefs.pgcGridSpanCount = (selected.toIntOrNull() ?: 7).coerceIn(1, 9)
+                    prefs.pgcGridSpanCount = (selected.toIntOrNull() ?: AppPrefs.DEFAULT_PGC_GRID_SPAN).coerceIn(1, 9)
                     AppToast.show(activity, "番剧每行：${SettingsText.gridSpanText(prefs.pgcGridSpanCount)}")
                     renderer.refreshSection(entry.id)
                 }
