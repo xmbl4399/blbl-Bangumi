@@ -9,6 +9,7 @@ import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import blbl.cat3399.R
 import blbl.cat3399.core.model.VideoCard
+import blbl.cat3399.core.model.collectionDisplayTitle
 import blbl.cat3399.core.ui.FocusTreeUtils
 import blbl.cat3399.core.ui.cloneInUserScale
 import blbl.cat3399.core.ui.postIfAlive
@@ -153,12 +154,7 @@ class UpDetailSectionAdapter(
                     UpDetailSectionKind.SEASON -> binding.root.context.getString(R.string.up_tab_collection)
                     UpDetailSectionKind.SERIES -> binding.root.context.getString(R.string.up_tab_series)
                 }
-            val titleText =
-                if (section.totalCount != null && section.totalCount > 0) {
-                    "${kindPrefix}：${section.title}（${section.totalCount}）"
-                } else {
-                    "${kindPrefix}：${section.title}"
-                }
+            val titleText = collectionDisplayTitle(kindPrefix = kindPrefix, title = section.title, totalCount = section.totalCount)
             binding.tvTitle.text = titleText
             videoAdapter.submit(section.videos)
         }

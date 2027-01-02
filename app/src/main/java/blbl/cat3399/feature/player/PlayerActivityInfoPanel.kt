@@ -179,10 +179,11 @@ internal fun PlayerActivity.updatePlayerInfoUpUi() {
 }
 
 private fun PlayerActivity.buildPlayerInfoShelfPayload(): PlayerInfoShelfPayload {
+    val partsTitle = partsListTitle?.trim()?.takeIf { it.isNotBlank() } ?: getString(R.string.player_list_tab_parts)
     val partsCards = resolvePlayerInfoPartsCards()
     if (partsCards.isNotEmpty()) {
         return PlayerInfoShelfPayload(
-            title = getString(R.string.player_list_tab_parts),
+            title = partsTitle,
             cards = partsCards.take(10),
             hint = "",
             usesRecommendFallback = false,
@@ -190,7 +191,7 @@ private fun PlayerActivity.buildPlayerInfoShelfPayload(): PlayerInfoShelfPayload
     }
     if (partsListFetchJob?.isActive == true) {
         return PlayerInfoShelfPayload(
-            title = getString(R.string.player_list_tab_parts),
+            title = partsTitle,
             cards = emptyList(),
             hint = getString(R.string.player_loading),
             usesRecommendFallback = false,

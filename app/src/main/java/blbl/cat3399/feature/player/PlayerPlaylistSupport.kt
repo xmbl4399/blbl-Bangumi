@@ -6,6 +6,7 @@ import blbl.cat3399.core.api.video.VideoUgcSeason
 import blbl.cat3399.core.api.video.VideoUgcSeasonEpisode
 import blbl.cat3399.core.log.AppLog
 import blbl.cat3399.core.model.VideoCard
+import blbl.cat3399.core.model.collectionDisplayTitle
 import blbl.cat3399.feature.video.VideoCardVisibilityFilter
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
@@ -133,6 +134,16 @@ internal fun parseVideoCardsToPlaylistParsed(
         uiCards.add(card)
     }
     return PlaylistParsed(items = items, uiCards = uiCards)
+}
+
+/**
+ * UGC 合集在播放器分集面板上展示的标题：空标题返回 null（面板只显示默认的“合集/分P”标签）；
+ * 标题本身以「合集」开头时不再重复加前缀。
+ */
+internal fun formatUgcSeasonPartsTitle(ugcSeason: VideoUgcSeason): String? {
+    val title = ugcSeason.title?.trim().orEmpty()
+    if (title.isBlank()) return null
+    return collectionDisplayTitle(kindPrefix = "合集", title = title)
 }
 
 internal fun parseUgcSeasonPlaylistFromDetailWithUiCards(ugcSeason: VideoUgcSeason): PlaylistParsed {

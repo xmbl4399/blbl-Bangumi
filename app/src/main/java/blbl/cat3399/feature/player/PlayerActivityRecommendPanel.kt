@@ -287,6 +287,7 @@ internal fun PlayerActivity.hideBottomCardPanel(finalizeOverlaySession: Boolean 
     bottomCardPanelPreferContentFocus = false
     (binding.recyclerRecommend.adapter as? VideoCardAdapter)?.submit(emptyList())
     binding.tvListPanelEmpty.visibility = View.GONE
+    binding.tvListPanelTitle.visibility = View.GONE
     binding.recyclerRecommend.visibility = View.VISIBLE
     if (finalizeOverlaySession) onLastOverlayPanelDismissed()
 }
@@ -327,6 +328,15 @@ private fun PlayerActivity.refreshBottomCardPanelContent(
     val hasItems = cards.isNotEmpty()
     binding.recyclerRecommend.visibility = if (hasItems) View.VISIBLE else View.GONE
     binding.tvListPanelEmpty.visibility = if (hasItems) View.GONE else View.VISIBLE
+    // 合集/番剧标题固定在列表上方（不在滚动容器内），普通分P/单视频不显示
+    val panelTitle =
+        if (kind == PlayerVideoListKind.PARTS) {
+            partsListTitle?.trim()?.takeIf { it.isNotBlank() }
+        } else {
+            null
+        }
+    binding.tvListPanelTitle.text = panelTitle.orEmpty()
+    binding.tvListPanelTitle.visibility = if (hasItems && panelTitle != null) View.VISIBLE else View.GONE
     if (!hasItems) {
         binding.tvListPanelEmpty.text =
             when (kind) {

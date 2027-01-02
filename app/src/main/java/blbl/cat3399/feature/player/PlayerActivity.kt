@@ -249,6 +249,8 @@ class PlayerActivity : BaseActivity() {
     internal val pageListLoadMoreCallbacks = ArrayList<(Boolean) -> Unit>()
 
     internal var partsListSource: String? = null
+    /** 播放器「合集/分P」面板顶部展示的合集名 / 番剧名；普通分P与单视频为 null */
+    internal var partsListTitle: String? = null
     internal var partsListItems: List<PlayerPlaylistItem> = emptyList()
     internal var partsListUiCards: List<VideoCard> = emptyList()
     internal var partsListIndex: Int = -1

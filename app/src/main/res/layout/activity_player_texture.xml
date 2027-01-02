@@ -858,14 +858,36 @@
                 android:layout_height="match_parent"
                 android:padding="8dp">
 
-                <androidx.recyclerview.widget.RecyclerView
-                    android:id="@+id/recycler_recommend"
+                <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_gravity="center_vertical"
-                    android:clipChildren="false"
-                    android:clipToPadding="false"
-                    android:overScrollMode="never" />
+                    android:orientation="vertical">
+
+                    <TextView
+                        android:id="@+id/tv_list_panel_title"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:ellipsize="end"
+                        android:maxLines="2"
+                        android:paddingStart="12dp"
+                        android:paddingTop="2dp"
+                        android:paddingEnd="12dp"
+                        android:paddingBottom="8dp"
+                        android:textColor="?attr/blblOnPageBackdrop"
+                        android:textSize="15sp"
+                        android:textStyle="bold"
+                        android:visibility="gone" />
+
+                    <androidx.recyclerview.widget.RecyclerView
+                        android:id="@+id/recycler_recommend"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:clipChildren="false"
+                        android:clipToPadding="false"
+                        android:overScrollMode="never" />
+
+                </LinearLayout>
 
                 <TextView
                     android:id="@+id/tv_list_panel_empty"

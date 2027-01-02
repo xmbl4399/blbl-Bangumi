@@ -83,6 +83,7 @@ internal object PlayerUiMode {
         val contentPadding: Insets,
         val recyclerPadding: Insets,
         val emptyView: TextViewMetrics,
+        val titleView: TextViewMetrics,
     )
 
     private class ListPanelSizingState(
@@ -644,6 +645,7 @@ internal object PlayerUiMode {
         applyPadding(binding.listPanelContent, base.contentPadding)
         applyPadding(binding.recyclerRecommend, base.recyclerPadding)
         applyTextView(binding.tvListPanelEmpty, base.emptyView)
+        applyTextView(binding.tvListPanelTitle, base.titleView)
 
         (binding.recyclerRecommend.adapter as? VideoCardAdapter)?.invalidateSizing()
     }
@@ -791,6 +793,7 @@ internal object PlayerUiMode {
             contentPadding = capturePadding(binding.listPanelContent),
             recyclerPadding = capturePadding(binding.recyclerRecommend),
             emptyView = captureTextViewMetrics(binding.tvListPanelEmpty),
+            titleView = captureTextViewMetrics(binding.tvListPanelTitle),
         )
     }
 

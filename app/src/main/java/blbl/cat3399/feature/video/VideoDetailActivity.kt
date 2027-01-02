@@ -19,6 +19,7 @@ import blbl.cat3399.core.api.BiliApiException
 import blbl.cat3399.core.api.video.VideoDetail
 import blbl.cat3399.core.log.AppLog
 import blbl.cat3399.core.model.VideoTag
+import blbl.cat3399.core.model.collectionDisplayTitle
 import blbl.cat3399.core.net.BiliClient
 import blbl.cat3399.core.ui.ActivityStackLimiter
 import blbl.cat3399.core.ui.AppToast
@@ -102,6 +103,7 @@ class VideoDetailActivity : BaseActivity() {
     private var currentUgcSeasonIndex: Int? = null
     private var currentUgcSeasonId: Long? = null
     private var currentUgcSeasonOwnerMid: Long? = null
+    private var currentUgcSeasonEpCount: Int? = null
     private var seasonOrderReversed: Boolean = false
 
     private var actionLiked: Boolean = false
@@ -449,6 +451,7 @@ class VideoDetailActivity : BaseActivity() {
                     currentUgcSeasonIndex = null
                     currentUgcSeasonId = ugcSeason?.id?.takeIf { it > 0L }
                     currentUgcSeasonOwnerMid = ugcSeason?.ownerMid?.takeIf { it > 0L } ?: ownerMid
+                    currentUgcSeasonEpCount = ugcSeason?.epCount?.takeIf { it > 0 }
                     if (ugcSeason != null) {
                         val parsedFromView = parseUgcSeasonPlaylistFromDetailWithUiCards(ugcSeason)
                         if (parsedFromView.items.isNotEmpty()) {
@@ -579,7 +582,10 @@ class VideoDetailActivity : BaseActivity() {
                 index = index,
                 source = "VideoDetail:ugc_season:$safeBvid",
                 uiCards = currentUgcSeasonUiCards,
-                continuation = buildUgcSeasonPlaylistContinuation(currentUgcSeasonUiCards),
+                continuation = buildUgcSeasonPlaylistContinuation(
+                    cards = currentUgcSeasonUiCards,
+                    totalExpected = currentUgcSeasonEpCount ?: currentUgcSeasonItems.size,
+                ),
             )
         startActivity(
             Intent(this, PlayerActivity::class.java)
@@ -646,13 +652,16 @@ class VideoDetailActivity : BaseActivity() {
 
     private fun buildUgcSeasonPlaylistContinuation(
         cards: List<blbl.cat3399.core.model.VideoCard>,
+        totalExpected: Int,
     ): PlayerPlaylistContinuation? {
         val seasonId = currentUgcSeasonId?.takeIf { it > 0L } ?: return null
         val mid = currentUgcSeasonOwnerMid?.takeIf { it > 0L } ?: return null
+        // 详情页 ugcSeason 已给全时不再挂翻页器，避免播到最后一集还多发一次 page=1 的无效请求
+        val hasMore = cards.isNotEmpty() && cards.size < totalExpected.coerceAtLeast(1)
         return buildFreshVideoCardPlaylistContinuation(
             seedCards = cards,
             nextCursor = 1,
-            hasMore = cards.isNotEmpty(),
+            hasMore = hasMore,
             playlistItemFactory = ::defaultVideoCardPlaylistItem,
         ) { pageNum ->
             val safePageNum = pageNum.coerceAtLeast(1)
@@ -749,8 +758,8 @@ class VideoDetailActivity : BaseActivity() {
     private fun buildSeasonHeaderText(): String? {
         val count = currentUgcSeasonUiCards.size
         if (count <= 1) return null
-        val safeTitle = currentUgcSeasonTitle?.trim().takeIf { !it.isNullOrBlank() }
-        return safeTitle?.let { "合集：$it" } ?: "合集（$count）"
+        val safeTitle = currentUgcSeasonTitle?.trim().takeIf { !it.isNullOrBlank() } ?: return "合集（$count）"
+        return collectionDisplayTitle(kindPrefix = "合集", title = safeTitle)
     }
 
     private fun resolvePartsSelectedKey(): String? {

@@ -250,6 +250,7 @@ internal fun PlayerActivity.resetPlaybackStateForNewMedia(
         partsListLoadMoreCallbacks.clear()
         partsListFetchToken++
         partsListSource = null
+        partsListTitle = null
         partsListItems = emptyList()
         partsListUiCards = emptyList()
         partsListIndex = -1
@@ -696,6 +697,7 @@ internal suspend fun PlayerActivity.refreshPartsListFromDetail(detail: VideoDeta
         }
 
         partsListSource = null
+        partsListTitle = null
         partsListItems = emptyList()
         partsListUiCards = emptyList()
         partsListIndex = -1
@@ -720,12 +722,48 @@ internal suspend fun PlayerActivity.refreshPartsListFromDetail(detail: VideoDeta
     }
 
     partsListSource = null
+    partsListTitle = null
     partsListItems = emptyList()
     partsListUiCards = emptyList()
     partsListIndex = -1
     partsListContinuation = null
 
     if (safeBvid.isBlank()) return
+
+    // 合集优先：当前视频属于某个 UGC 合集分段时，分集面板展示整段合集（含合集标题），
+    // 即使该稿件本身是多 P 视频也不退回单稿分 P；当前视频不在合集里时再走多 P / 单条逻辑。
+    val ugcSeason = detail.ugcSeason
+    if (ugcSeason != null) {
+        val seasonId = ugcSeason.id?.takeIf { it > 0 }
+        val title = formatUgcSeasonPartsTitle(ugcSeason)
+        val totalFromView = ugcSeason.epCount?.takeIf { it > 0 }
+        val mid = ugcSeason.ownerMid?.takeIf { it > 0 }
+        val parsedFromView = parseUgcSeasonPlaylistFromDetailWithUiCards(ugcSeason)
+        val idxFromView = pickPlaylistIndexForCurrentMedia(parsedFromView.items, bvid = safeBvid, aid = aid, cid = cid)
+        if (idxFromView >= 0) {
+            val continuation =
+                if (seasonId != null && mid != null) {
+                    val hasMore = totalFromView?.let { parsedFromView.items.size < it } ?: parsedFromView.items.isNotEmpty()
+                    buildUgcSeasonPartsContinuation(
+                        seedCards = parsedFromView.uiCards,
+                        mid = mid,
+                        seasonId = seasonId,
+                        nextPage = 1,
+                        hasMore = hasMore,
+                    )
+                } else {
+                    null
+                }
+            applyPartsList(
+                parsed = parsedFromView,
+                index = idxFromView,
+                source = "UgcSeason",
+                continuation = continuation,
+                title = title,
+            )
+            return
+        }
+    }
 
     val parsedMulti = parseMultiPagePlaylistFromDetailWithUiCards(detail, bvid = safeBvid, aid = aid)
     if (parsedMulti.items.size > 1) {
@@ -735,30 +773,10 @@ internal suspend fun PlayerActivity.refreshPartsListFromDetail(detail: VideoDeta
         return
     }
 
-    val ugcSeason = detail.ugcSeason ?: return
-    val seasonId = ugcSeason.id?.takeIf { it > 0 } ?: return
-    val totalFromView = ugcSeason.epCount?.takeIf { it > 0 }
-    val mid = ugcSeason.ownerMid?.takeIf { it > 0 }
-
-    val parsedFromView = parseUgcSeasonPlaylistFromDetailWithUiCards(ugcSeason)
-    val idxFromView = pickPlaylistIndexForCurrentMedia(parsedFromView.items, bvid = safeBvid, aid = aid, cid = cid)
-    if (idxFromView >= 0) {
-        val continuation =
-            mid?.let { ownerMid ->
-                val hasMore = totalFromView?.let { parsedFromView.items.size < it } ?: parsedFromView.items.isNotEmpty()
-                buildUgcSeasonPartsContinuation(
-                    seedCards = parsedFromView.uiCards,
-                    mid = ownerMid,
-                    seasonId = seasonId,
-                    nextPage = 1,
-                    hasMore = hasMore,
-                )
-            }
-        applyPartsList(parsed = parsedFromView, index = idxFromView, source = "UgcSeason", continuation = continuation)
-        return
-    }
-
-    val safeMid = mid ?: return
+    // 兜底：详情 ugc_season 没覆盖到当前稿件（或解析为空）时，按合集归档接口拉全量再定位
+    val seasonId = ugcSeason?.id?.takeIf { it > 0 } ?: return
+    val safeMid = ugcSeason.ownerMid?.takeIf { it > 0 } ?: return
+    val title = formatUgcSeasonPartsTitle(ugcSeason)
 
     val archivesPage =
         withContext(Dispatchers.IO) {
@@ -777,7 +795,13 @@ internal suspend fun PlayerActivity.refreshPartsListFromDetail(detail: VideoDeta
                 nextPage = 2,
                 hasMore = totalFromApi?.let { parsedFromApi.items.size < it } ?: (parsedFromApi.items.size >= 200),
             )
-        applyPartsList(parsed = parsedFromApi, index = idxFromApi, source = "UgcSeason", continuation = continuation)
+        applyPartsList(
+            parsed = parsedFromApi,
+            index = idxFromApi,
+            source = "UgcSeason",
+            continuation = continuation,
+            title = title,
+        )
     }
 }
 
@@ -853,6 +877,7 @@ private data class PgcPartsListResolved(
     val parsed: PlaylistParsed,
     val index: Int,
     val source: String,
+    val title: String?,
 )
 
 private fun PlayerActivity.schedulePgcPartsListFetch(
@@ -900,7 +925,12 @@ private fun PlayerActivity.schedulePgcPartsListFetch(
                     }
                 }
 
-                applyPartsList(parsed = resolved.parsed, index = resolved.index, source = resolved.source)
+                applyPartsList(
+                    parsed = resolved.parsed,
+                    index = resolved.index,
+                    source = resolved.source,
+                    title = resolved.title,
+                )
                 updatePlaylistControls()
                 notifyPartsListPanelChanged()
             } catch (t: Throwable) {
@@ -984,6 +1014,7 @@ private fun PlayerActivity.resolvePgcPartsListFromSeasonDetail(
         parsed = PlaylistParsed(items = items, uiCards = cards),
         index = index.coerceIn(0, items.lastIndex),
         source = "Bangumi:$seasonId:$listKind",
+        title = detail.title.trim().takeIf { it.isNotBlank() },
     )
 }
 
@@ -1051,6 +1082,7 @@ private fun PlayerActivity.applyPartsList(
     index: Int,
     source: String,
     continuation: PlayerPlaylistContinuation? = null,
+    title: String? = null,
 ) {
     val items = parsed.items
     if (items.isEmpty() || index !in items.indices) return
@@ -1059,6 +1091,7 @@ private fun PlayerActivity.applyPartsList(
             .takeIf { it.isNotEmpty() && it.size == items.size }
             ?: emptyList()
     partsListSource = source
+    partsListTitle = title?.trim()?.takeIf { it.isNotBlank() }
     partsListItems = items
     partsListUiCards = uiCards
     partsListIndex = index
